@@ -2,93 +2,66 @@ import React, { useEffect, useState } from 'react';
 import Navbar from '../../components/layout/Navbar';
 import Sidebar from '../../components/layout/Sidebar';
 import Card from '../../components/common/Card';
-// import Button from '../../components/common/Button';
 import Spinner from '../../components/common/Spinner';
-import { 
+import {
   AcademicCapIcon,
+  BookOpenIcon,
+  UserGroupIcon,
+  CalendarIcon,
   ChartBarIcon,
-  TrophyIcon,
-  ArrowTrendingUpIcon,
-  UserIcon
+  ExclamationTriangleIcon,
+  ArrowPathIcon,
 } from '@heroicons/react/24/solid';
+import api from '../../services/api';
 
-interface Grade {
+// ============================================================================
+//  GET /parents/me/children/progress/all  (sans /api)
+//  { children: [{ id, student:{id, fullName, gradeName},
+//                 generalAverage (null si aucune note), totalGrades,
+//                 totalSubjects, totalTeachers, totalLessons }], total }
+// ============================================================================
+
+interface ChildProgress {
   id: number;
-  childName: string;
-  subject: string;
-  grade: number;
-  maxGrade: number;
-  date: string;
-  comment?: string;
-  teacher: string;
+  student: { id: number; fullName: string; gradeName: string | null };
+  generalAverage: number | null;
+  totalGrades: number;
+  totalSubjects: number;
+  totalTeachers: number;
+  totalLessons: number;
 }
 
-interface ChildGradeStats {
-  childId: number;
-  childName: string;
-  average: number;
-  gradeCount: number;
-  bestGrade: number;
-  worstGrade: number;
-}
-
-const Grades: React.FC = () => {
-  const [loading, setLoading] = useState<boolean>(true);
-  const [grades, setGrades] = useState<Grade[]>([]);
-  const [selectedChild, setSelectedChild] = useState<string>('all');
+const ParentGrades: React.FC = () => {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [children, setChildren] = useState<ChildProgress[]>([]);
 
   useEffect(() => {
-    loadGrades();
+    loadProgress();
   }, []);
 
-  const loadGrades = async (): Promise<void> => {
+  const loadProgress = async () => {
     try {
-      // TODO: API call
-      setGrades([
-        { id: 1, childName: 'Emma', subject: 'Mathématiques', grade: 16, maxGrade: 20, date: '2026-02-03', comment: 'Excellent travail', teacher: 'M. Martin' },
-        { id: 2, childName: 'Emma', subject: 'Physique', grade: 14, maxGrade: 20, date: '2026-02-02', comment: 'Bien', teacher: 'Mme Dubois' },
-        { id: 3, childName: 'Lucas', subject: 'Français', grade: 15, maxGrade: 20, date: '2026-02-03', comment: 'Très bien', teacher: 'M. Bernard' },
-        { id: 4, childName: 'Lucas', subject: 'Histoire', grade: 13, maxGrade: 20, date: '2026-02-01', comment: 'Assez bien', teacher: 'Mme Leroy' }
-      ]);
-    } catch (error) {
-      console.error('Erreur chargement notes:', error);
+      setLoading(true);
+      setError(null);
+      const res = await api.get('/parents/me/children/progress/all');
+      setChildren(res.data?.children ?? []);
+    } catch (err) {
+      console.error('Erreur chargement progression:', err);
+      setError('Impossible de charger la progression.');
+      setChildren([]);
     } finally {
       setLoading(false);
     }
   };
 
-  const calculateChildStats = (): ChildGradeStats[] => {
-    const childrenMap = new Map<string, Grade[]>();
-    
-    grades.forEach(grade => {
-      if (!childrenMap.has(grade.childName)) {
-        childrenMap.set(grade.childName, []);
-      }
-      childrenMap.get(grade.childName)?.push(grade);
-    });
-
-    const stats: ChildGradeStats[] = [];
-    childrenMap.forEach((childGrades, childName) => {
-      const gradeValues = childGrades.map(g => (g.grade / g.maxGrade) * 20);
-      stats.push({
-        childId: childGrades[0].id,
-        childName,
-        average: gradeValues.reduce((a, b) => a + b, 0) / gradeValues.length,
-        gradeCount: childGrades.length,
-        bestGrade: Math.max(...gradeValues),
-        worstGrade: Math.min(...gradeValues)
-      });
-    });
-
-    return stats;
-  };
-
-  const filteredGrades = selectedChild === 'all' 
-    ? grades 
-    : grades.filter(g => g.childName === selectedChild);
-
-  const childStats = calculateChildStats();
-  const children = Array.from(new Set(grades.map(g => g.childName)));
+  const initials = (name: string) =>
+    name
+      .split(' ')
+      .map((p) => p[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || '?';
 
   if (loading) {
     return (
@@ -102,174 +75,122 @@ const Grades: React.FC = () => {
     <div className="min-h-screen bg-linear-to-br from-slate-50 via-pink-50 to-rose-50">
       <div className="absolute top-0 left-0 w-96 h-96 bg-pink-300 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-blob"></div>
       <div className="absolute bottom-0 right-0 w-96 h-96 bg-rose-300 rounded-full mix-blend-multiply filter blur-3xl opacity-20 animate-blob animation-delay-2000"></div>
-      
+
       <Navbar />
       <div className="flex">
         <Sidebar />
         <main className="flex-1 p-8 relative z-10">
           <div className="max-w-7xl mx-auto space-y-8">
-            
             {/* Header */}
-            <div>
-              <h1 className="text-5xl font-black text-gray-900">Notes 📝</h1>
-              <p className="text-xl text-gray-600 mt-2 font-medium">
-                Consultez les notes de vos enfants
-              </p>
-            </div>
-
-            {/* Stats Cards */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-6">
-              <Card>
-                <div className="flex items-center gap-4">
-                  <div className="bg-linear-to-br from-green-500 to-emerald-500 p-4 rounded-2xl">
-                    <AcademicCapIcon className="h-8 w-8 text-white" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-gray-600">Moyenne générale</p>
-                    <p className="text-3xl font-black text-gray-900">
-                      {(childStats.reduce((acc, c) => acc + c.average, 0) / childStats.length).toFixed(1)}/20
-                    </p>
-                  </div>
-                </div>
-              </Card>
-
-              <Card>
-                <div className="flex items-center gap-4">
-                  <div className="bg-linear-to-br from-blue-500 to-indigo-500 p-4 rounded-2xl">
-                    <ChartBarIcon className="h-8 w-8 text-white" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-gray-600">Nombre de notes</p>
-                    <p className="text-3xl font-black text-gray-900">{grades.length}</p>
-                  </div>
-                </div>
-              </Card>
-
-              <Card>
-                <div className="flex items-center gap-4">
-                  <div className="bg-linear-to-br from-yellow-500 to-orange-500 p-4 rounded-2xl">
-                    <TrophyIcon className="h-8 w-8 text-white" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-gray-600">Meilleure note</p>
-                    <p className="text-3xl font-black text-gray-900">
-                      {Math.max(...grades.map(g => (g.grade / g.maxGrade) * 20)).toFixed(1)}/20
-                    </p>
-                  </div>
-                </div>
-              </Card>
-
-              <Card>
-                <div className="flex items-center gap-4">
-                  <div className="bg-linear-to-br from-purple-500 to-pink-500 p-4 rounded-2xl">
-                    <ArrowTrendingUpIcon className="h-8 w-8 text-white" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-bold text-gray-600">Progression</p>
-                    <p className="text-3xl font-black text-green-600">+0.5</p>
-                  </div>
-                </div>
-              </Card>
-            </div>
-
-            {/* Filter */}
-            <Card>
-              <div className="flex items-center gap-4">
-                <label className="text-sm font-bold text-gray-700">Filtrer par enfant:</label>
-                <select
-                  value={selectedChild}
-                  onChange={(e) => setSelectedChild(e.target.value)}
-                  className="px-4 py-2 bg-white border-2 border-gray-200 rounded-xl font-medium focus:border-pink-500 focus:ring-4 focus:ring-pink-100 transition-all"
-                >
-                  <option value="all">Tous les enfants</option>
-                  {children.map((child) => (
-                    <option key={child} value={child}>{child}</option>
-                  ))}
-                </select>
+            <div className="flex flex-col md:flex-row md:justify-between md:items-center gap-4">
+              <div>
+                <h1 className="text-5xl font-black text-gray-900">Progression 📊</h1>
+                <p className="text-xl text-gray-600 mt-2 font-medium">
+                  Le suivi scolaire de vos enfants
+                </p>
               </div>
-            </Card>
-
-            {/* Stats par enfant */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {childStats.map((stat) => (
-                <Card key={stat.childId}>
-                  <div className="flex items-center gap-4 mb-4">
-                    <div className="w-16 h-16 bg-linear-to-br from-pink-500 to-rose-500 rounded-full flex items-center justify-center">
-                      <span className="text-2xl font-black text-white">
-                        {stat.childName[0]}
-                      </span>
-                    </div>
-                    <div>
-                      <h3 className="text-xl font-black text-gray-900">{stat.childName}</h3>
-                      <p className="text-sm text-gray-600 font-medium">{stat.gradeCount} notes</p>
-                    </div>
-                  </div>
-                  
-                  <div className="grid grid-cols-3 gap-3">
-                    <div className="text-center p-3 bg-green-50 rounded-xl">
-                      <p className="text-2xl font-black text-gray-900">{stat.average.toFixed(1)}/20</p>
-                      <p className="text-xs text-gray-600 font-bold mt-1">Moyenne</p>
-                    </div>
-                    <div className="text-center p-3 bg-blue-50 rounded-xl">
-                      <p className="text-2xl font-black text-gray-900">{stat.bestGrade.toFixed(1)}/20</p>
-                      <p className="text-xs text-gray-600 font-bold mt-1">Meilleure</p>
-                    </div>
-                    <div className="text-center p-3 bg-orange-50 rounded-xl">
-                      <p className="text-2xl font-black text-gray-900">{stat.worstGrade.toFixed(1)}/20</p>
-                      <p className="text-xs text-gray-600 font-bold mt-1">Plus basse</p>
-                    </div>
-                  </div>
-                </Card>
-              ))}
+              <button
+                onClick={loadProgress}
+                className="inline-flex items-center gap-2 rounded-2xl border-2 border-gray-200 bg-white px-4 py-2.5 font-bold text-gray-700 hover:bg-gray-50 transition-colors"
+              >
+                <ArrowPathIcon className="h-5 w-5" />
+                Actualiser
+              </button>
             </div>
 
-            {/* Liste des notes */}
-            <Card>
-              <h2 className="text-2xl font-black text-gray-900 mb-6">
-                Historique des notes
-              </h2>
-              <div className="space-y-4">
-                {filteredGrades.map((grade) => {
-                  const percentage = (grade.grade / grade.maxGrade) * 100;
-                  const gradeOn20 = ((grade.grade / grade.maxGrade) * 20).toFixed(1);
-                  const color = percentage >= 75 ? 'green' : percentage >= 50 ? 'blue' : 'red';
-                  
-                  return (
-                    <div 
-                      key={grade.id}
-                      className="flex items-center justify-between p-4 bg-linear-to-r from-gray-50 to-white rounded-2xl border-2 border-gray-100 hover:border-gray-200 transition-all"
-                    >
-                      <div className="flex-1">
-                        <div className="flex items-center gap-3 mb-2">
-                          <div className="flex items-center gap-2">
-                            <UserIcon className="h-4 w-4 text-gray-500" />
-                            <span className="text-sm font-black text-gray-900">{grade.childName}</span>
-                          </div>
-                          <span className="text-gray-400">•</span>
-                          <h3 className="text-lg font-black text-gray-900">{grade.subject}</h3>
-                          <span className="text-sm text-gray-500 font-medium">
-                            {new Date(grade.date).toLocaleDateString('fr-FR')}
+            {/* Erreur */}
+            {error && (
+              <div className="flex items-start gap-3 rounded-2xl border-2 border-red-200 bg-red-50 p-4">
+                <ExclamationTriangleIcon className="h-6 w-6 text-red-600 shrink-0" />
+                <div>
+                  <p className="font-bold text-red-700">{error}</p>
+                  <button
+                    onClick={loadProgress}
+                    className="mt-2 rounded-xl bg-red-600 px-3 py-1 text-xs font-bold text-white hover:bg-red-700"
+                  >
+                    Réessayer
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {/* Liste des enfants */}
+            {children.length === 0 ? (
+              <Card>
+                <div className="py-16 text-center">
+                  <ChartBarIcon className="mx-auto mb-4 h-16 w-16 text-gray-200" />
+                  <p className="font-bold text-gray-500">Aucun enfant à suivre</p>
+                  <p className="text-sm text-gray-400 mt-1">
+                    Ajoutez un enfant pour suivre sa progression.
+                  </p>
+                </div>
+              </Card>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {children.map((c) => (
+                  <Card key={c.id}>
+                    {/* En-tête enfant */}
+                    <div className="flex items-center gap-4 mb-6">
+                      <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded-2xl bg-linear-to-br from-pink-500 to-rose-500 text-xl font-black text-white">
+                        {initials(c.student.fullName)}
+                      </div>
+                      <div className="min-w-0">
+                        <h3 className="text-xl font-black text-gray-900 truncate">
+                          {c.student.fullName}
+                        </h3>
+                        {c.student.gradeName && (
+                          <span className="mt-1 inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-xs font-bold text-indigo-700">
+                            <AcademicCapIcon className="h-3 w-3" />
+                            {c.student.gradeName}
                           </span>
-                        </div>
-                        {grade.comment && (
-                          <p className="text-sm text-gray-600">{grade.comment}</p>
                         )}
-                        <p className="text-xs text-gray-500 mt-1">Prof. {grade.teacher}</p>
-                      </div>
-                      
-                      <div className="text-right ml-6">
-                        <div className={`text-4xl font-black text-${color}-600`}>
-                          {gradeOn20}/20
-                        </div>
-                        <div className="text-xs text-gray-500 mt-1">
-                          {grade.grade}/{grade.maxGrade}
-                        </div>
                       </div>
                     </div>
-                  );
-                })}
+
+                    {/* Moyenne — seulement si des notes existent */}
+                    <div className="mb-6 rounded-2xl bg-linear-to-r from-pink-50 to-rose-50 p-5 text-center">
+                      <p className="text-xs font-bold uppercase tracking-wide text-gray-500 mb-1">
+                        Moyenne générale
+                      </p>
+                      {c.generalAverage !== null ? (
+                        <>
+                          <p className="text-4xl font-black text-gray-900">
+                            {c.generalAverage.toFixed(2)}
+                            <span className="text-xl text-gray-400">/20</span>
+                          </p>
+                          <p className="text-xs text-gray-500 font-bold mt-1">
+                            sur {c.totalGrades} note{c.totalGrades > 1 ? 's' : ''}
+                          </p>
+                        </>
+                      ) : (
+                        <p className="text-sm font-bold text-gray-400 py-2">
+                          Pas encore de notes enregistrées
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Indicateurs réels */}
+                    <div className="grid grid-cols-3 gap-3">
+                      <div className="rounded-xl bg-gray-50 p-3 text-center">
+                        <BookOpenIcon className="mx-auto h-5 w-5 text-purple-500 mb-1" />
+                        <p className="text-2xl font-black text-gray-900">{c.totalSubjects}</p>
+                        <p className="text-xs font-bold text-gray-500">Matières</p>
+                      </div>
+                      <div className="rounded-xl bg-gray-50 p-3 text-center">
+                        <UserGroupIcon className="mx-auto h-5 w-5 text-blue-500 mb-1" />
+                        <p className="text-2xl font-black text-gray-900">{c.totalTeachers}</p>
+                        <p className="text-xs font-bold text-gray-500">Profs</p>
+                      </div>
+                      <div className="rounded-xl bg-gray-50 p-3 text-center">
+                        <CalendarIcon className="mx-auto h-5 w-5 text-emerald-500 mb-1" />
+                        <p className="text-2xl font-black text-gray-900">{c.totalLessons}</p>
+                        <p className="text-xs font-bold text-gray-500">Cours</p>
+                      </div>
+                    </div>
+                  </Card>
+                ))}
               </div>
-            </Card>
+            )}
           </div>
         </main>
       </div>
@@ -288,4 +209,4 @@ const Grades: React.FC = () => {
   );
 };
 
-export default Grades;
+export default ParentGrades;
