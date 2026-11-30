@@ -17,7 +17,7 @@ import api from '../../services/api';
 // ============================================================================
 //  GET  /api/super-admin/payouts/pending  → { data:[{ teacher, couponsCount, totalAmount, coupons:[...] }], teachersCount, grandTotal }
 //  GET  /api/super-admin/payouts           → { data:[{ id, reference, teacher, period, amount, lessonCount, status, ... }], total }
-//  POST /api/super-admin/payouts/{id}/pay
+//  POST /api/super-admin/payouts/{id}/pay  → 422 si le prof n'a pas de RIB (garde-fou serveur)
 // ============================================================================
 
 interface PendingCoupon {
@@ -94,6 +94,8 @@ export default function SuperAdminPayouts() {
 
   const handlePay = async () => {
     if (!confirmTeacher) return;
+    // Sécurité front : on ne tente même pas l'appel sans RIB (le back refuse aussi en 422).
+    if (!confirmTeacher.teacher.hasBankInfo) return;
     setPaying(true);
     try {
       await api.post(`/api/super-admin/payouts/${confirmTeacher.teacher.id}/pay`);
@@ -395,11 +397,16 @@ export default function SuperAdminPayouts() {
               <p className="text-3xl font-black text-green-600 mb-2">
                 {confirmTeacher.totalAmount.toFixed(2)} €
               </p>
+
+              {/* Garde-fou RIB : bloque le paiement si pas de coordonnées bancaires */}
               {!confirmTeacher.teacher.hasBankInfo && (
-                <p className="flex items-center justify-center gap-1 text-sm text-orange-600 font-bold mb-2">
-                  <AlertCircle className="h-4 w-4" />
-                  Ce professeur n'a pas de RIB enregistré
-                </p>
+                <div className="mt-3 flex items-start gap-2 rounded-xl bg-red-50 border border-red-200 p-3 text-left">
+                  <AlertCircle className="h-5 w-5 text-red-600 shrink-0 mt-0.5" />
+                  <p className="text-sm text-red-700 font-bold">
+                    Paiement bloqué : ce professeur n'a pas de RIB (IBAN).
+                    Enregistrez ses coordonnées bancaires avant de pouvoir le payer.
+                  </p>
+                </div>
               )}
             </div>
             <div className="flex gap-3 p-6 border-t border-gray-100">
@@ -412,8 +419,8 @@ export default function SuperAdminPayouts() {
               </button>
               <button
                 onClick={handlePay}
-                disabled={paying}
-                className="flex-1 px-4 py-2.5 bg-linear-to-r from-green-500 to-emerald-500 text-white rounded-xl font-medium disabled:opacity-50"
+                disabled={paying || !confirmTeacher.teacher.hasBankInfo}
+                className="flex-1 px-4 py-2.5 bg-linear-to-r from-green-500 to-emerald-500 text-white rounded-xl font-medium disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {paying ? 'Paiement...' : 'Confirmer le paiement'}
               </button>
