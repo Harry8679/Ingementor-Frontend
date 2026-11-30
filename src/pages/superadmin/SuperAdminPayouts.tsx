@@ -1,200 +1,136 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
-//   CreditCard,
   Search,
   CheckCircle,
-  Clock,
-  XCircle,
   AlertCircle,
-  Download,
-  Send,
-  Eye,
   RefreshCw,
   Banknote,
+  Send,
+  ChevronDown,
+  ChevronRight,
+  Clock,
+  History,
+  X,
 } from 'lucide-react';
 import api from '../../services/api';
 
-interface TeacherPayout {
+// ============================================================================
+//  GET  /api/super-admin/payouts/pending  → { data:[{ teacher, couponsCount, totalAmount, coupons:[...] }], teachersCount, grandTotal }
+//  GET  /api/super-admin/payouts           → { data:[{ id, reference, teacher, period, amount, lessonCount, status, ... }], total }
+//  POST /api/super-admin/payouts/{id}/pay
+// ============================================================================
+
+interface PendingCoupon {
   id: number;
+  code: string;
+  subject: string | null;
+  student: string | null;
+  price: number;
+  usedAt: string | null;
+}
+interface PendingTeacher {
   teacher: {
     id: number;
     fullName: string;
     email: string;
-    iban?: string;
-    bic?: string;
-    bankName?: string;
+    iban: string | null;
+    bic: string | null;
+    bankName: string | null;
+    hasBankInfo: boolean;
   };
+  couponsCount: number;
+  totalAmount: number;
+  coupons: PendingCoupon[];
+}
+interface PayoutHistory {
+  id: number;
+  reference: string;
+  teacher: { id: number; fullName: string; email: string } | null;
+  period: string;
   amount: number;
-  status: 'pending' | 'processing' | 'completed' | 'failed';
-  couponCode: string;
-  hoursWorked: number;
-  lessonDate: string;
-  createdAt: string;
-  paidAt?: string;
-  transactionRef?: string;
+  lessonCount: number;
+  status: string;
+  bankName: string | null;
+  paidAt: string | null;
+  createdAt: string | null;
 }
 
-const statusConfig = {
-  pending: { label: 'En attente', color: 'bg-yellow-100 text-yellow-700', icon: Clock },
-  processing: { label: 'En cours', color: 'bg-blue-100 text-blue-700', icon: RefreshCw },
-  completed: { label: 'Payé', color: 'bg-green-100 text-green-700', icon: CheckCircle },
-  failed: { label: 'Échoué', color: 'bg-red-100 text-red-700', icon: XCircle },
-};
+type Tab = 'pending' | 'history';
 
 export default function SuperAdminPayouts() {
-  const [payouts, setPayouts] = useState<TeacherPayout[]>([]);
+  const [tab, setTab] = useState<Tab>('pending');
   const [loading, setLoading] = useState(true);
-  const [searchTerm, setSearchTerm] = useState('');
-  const [statusFilter, setStatusFilter] = useState<string>('all');
-  const [selectedPayout, setSelectedPayout] = useState<TeacherPayout | null>(null);
-  const [selectedPayouts, setSelectedPayouts] = useState<number[]>([]);
-  const [showDetailModal, setShowDetailModal] = useState(false);
-  const [showConfirmModal, setShowConfirmModal] = useState(false);
-  const [processingBatch, setProcessingBatch] = useState(false);
+
+  const [pending, setPending] = useState<PendingTeacher[]>([]);
+  const [grandTotal, setGrandTotal] = useState(0);
+  const [history, setHistory] = useState<PayoutHistory[]>([]);
+
+  const [search, setSearch] = useState('');
+  const [expanded, setExpanded] = useState<number | null>(null);
+
+  const [confirmTeacher, setConfirmTeacher] = useState<PendingTeacher | null>(null);
+  const [paying, setPaying] = useState(false);
 
   useEffect(() => {
-    fetchPayouts();
+    loadAll();
   }, []);
 
-  const fetchPayouts = async () => {
+  const loadAll = async () => {
     try {
       setLoading(true);
-      const response = await api.get('/api/super-admin/payouts');
-      setPayouts(response.data.data || []);
-    } catch (err) {
-      console.error('Error fetching payouts:', err);
-      // Mock data
-      setPayouts([
-        {
-          id: 1,
-          teacher: {
-            id: 1,
-            fullName: 'Prof Martin',
-            email: 'martin@example.com',
-            iban: 'FR76 1234 5678 9012 3456 7890 123',
-            bic: 'BNPAFRPP',
-            bankName: 'BNP Paribas',
-          },
-          amount: 78.75,
-          status: 'pending',
-          couponCode: 'ING-ABC1-XYZ2',
-          hoursWorked: 3,
-          lessonDate: '2026-05-20',
-          createdAt: '2026-05-21',
-        },
-        {
-          id: 2,
-          teacher: {
-            id: 2,
-            fullName: 'Prof Bernard',
-            email: 'bernard@example.com',
-            iban: 'FR76 9876 5432 1098 7654 3210 987',
-            bic: 'CRLYFRPP',
-            bankName: 'Crédit Lyonnais',
-          },
-          amount: 131.25,
-          status: 'pending',
-          couponCode: 'ING-DEF3-GHI4',
-          hoursWorked: 5,
-          lessonDate: '2026-05-19',
-          createdAt: '2026-05-20',
-        },
-        {
-          id: 3,
-          teacher: {
-            id: 1,
-            fullName: 'Prof Martin',
-            email: 'martin@example.com',
-            iban: 'FR76 1234 5678 9012 3456 7890 123',
-            bic: 'BNPAFRPP',
-            bankName: 'BNP Paribas',
-          },
-          amount: 52.50,
-          status: 'completed',
-          couponCode: 'ING-OLD1-OLD2',
-          hoursWorked: 2,
-          lessonDate: '2026-05-10',
-          createdAt: '2026-05-11',
-          paidAt: '2026-05-15',
-          transactionRef: 'VIR-2026-0001',
-        },
-        {
-          id: 4,
-          teacher: {
-            id: 3,
-            fullName: 'Prof Durand',
-            email: 'durand@example.com',
-          },
-          amount: 105.00,
-          status: 'pending',
-          couponCode: 'ING-NEW1-NEW2',
-          hoursWorked: 4,
-          lessonDate: '2026-05-22',
-          createdAt: '2026-05-23',
-        },
+      const [p, h] = await Promise.all([
+        api.get('/api/super-admin/payouts/pending'),
+        api.get('/api/super-admin/payouts'),
       ]);
+      setPending(p.data?.data ?? []);
+      setGrandTotal(Number(p.data?.grandTotal) || 0);
+      setHistory(h.data?.data ?? []);
+    } catch (err) {
+      console.error('Erreur chargement paiements:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  const handleSelectPayout = (id: number) => {
-    setSelectedPayouts((prev) =>
-      prev.includes(id) ? prev.filter((p) => p !== id) : [...prev, id]
-    );
-  };
-
-  const handleSelectAll = () => {
-    const pendingIds = payouts.filter((p) => p.status === 'pending').map((p) => p.id);
-    if (selectedPayouts.length === pendingIds.length) {
-      setSelectedPayouts([]);
-    } else {
-      setSelectedPayouts(pendingIds);
-    }
-  };
-
-  const handleProcessBatch = async () => {
-    setProcessingBatch(true);
+  const handlePay = async () => {
+    if (!confirmTeacher) return;
+    setPaying(true);
     try {
-      await api.post('/api/super-admin/payouts/batch', {
-        payoutIds: selectedPayouts,
-      });
-      setShowConfirmModal(false);
-      setSelectedPayouts([]);
-      fetchPayouts();
+      await api.post(`/api/super-admin/payouts/${confirmTeacher.teacher.id}/pay`);
+      setConfirmTeacher(null);
+      loadAll();
     } catch (err) {
-      console.error('Error processing batch:', err);
-      alert('Erreur lors du traitement');
+      const msg =
+        (err as { response?: { data?: { message?: string } } })?.response?.data?.message ??
+        'Erreur lors du paiement';
+      alert(msg);
     } finally {
-      setProcessingBatch(false);
+      setPaying(false);
     }
   };
 
-  const handleProcessSingle = async (payout: TeacherPayout) => {
-    try {
-      await api.post(`/api/super-admin/payouts/${payout.id}/process`);
-      fetchPayouts();
-    } catch (err) {
-      console.error('Error processing payout:', err);
-      alert('Erreur lors du traitement');
-    }
-  };
+  const filteredPending = useMemo(
+    () =>
+      pending.filter(
+        (p) =>
+          p.teacher.fullName.toLowerCase().includes(search.toLowerCase()) ||
+          p.teacher.email.toLowerCase().includes(search.toLowerCase()),
+      ),
+    [pending, search],
+  );
 
-  const filteredPayouts = payouts.filter((payout) => {
-    const matchesSearch =
-      payout.teacher.fullName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      payout.couponCode.toLowerCase().includes(searchTerm.toLowerCase());
-    const matchesStatus = statusFilter === 'all' || payout.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
+  const totalPaidThisList = useMemo(
+    () => history.reduce((sum, h) => sum + (h.amount || 0), 0),
+    [history],
+  );
 
-  const pendingTotal = payouts
-    .filter((p) => p.status === 'pending')
-    .reduce((sum, p) => sum + p.amount, 0);
-
-  const selectedTotal = payouts
-    .filter((p) => selectedPayouts.includes(p.id))
-    .reduce((sum, p) => sum + p.amount, 0);
+  const initials = (name: string) =>
+    name
+      .split(' ')
+      .map((p) => p[0])
+      .slice(0, 2)
+      .join('')
+      .toUpperCase() || '?';
 
   if (loading) {
     return (
@@ -217,342 +153,270 @@ export default function SuperAdminPayouts() {
             </span>
           </h1>
           <p className="text-gray-500 mt-1">
-            Valider et traiter les paiements des professeurs
+            Payez les professeurs pour leurs coupons validés
           </p>
         </div>
-        <div className="flex gap-3">
-          <button
-            onClick={fetchPayouts}
-            className="inline-flex items-center gap-2 px-4 py-2.5 border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-50"
-          >
-            <RefreshCw className="h-4 w-4" />
-            Actualiser
-          </button>
-          <button className="inline-flex items-center gap-2 px-4 py-2.5 border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-50">
-            <Download className="h-4 w-4" />
-            Export SEPA
-          </button>
-        </div>
+        <button
+          onClick={loadAll}
+          className="inline-flex items-center gap-2 px-4 py-2.5 border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-50"
+        >
+          <RefreshCw className="h-4 w-4" />
+          Actualiser
+        </button>
       </div>
 
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         <div className="bg-white rounded-xl p-4 shadow-sm">
-          <p className="text-sm text-gray-500">Total paiements</p>
-          <p className="text-2xl font-bold text-gray-900">{payouts.length}</p>
-        </div>
-        <div className="bg-white rounded-xl p-4 shadow-sm">
-          <p className="text-sm text-gray-500">En attente</p>
-          <p className="text-2xl font-bold text-yellow-600">
-            {payouts.filter((p) => p.status === 'pending').length}
-          </p>
+          <p className="text-sm text-gray-500">Profs à payer</p>
+          <p className="text-2xl font-bold text-gray-900">{pending.length}</p>
         </div>
         <div className="bg-white rounded-xl p-4 shadow-sm">
           <p className="text-sm text-gray-500">Montant en attente</p>
-          <p className="text-2xl font-bold text-orange-600">{pendingTotal.toFixed(2)} €</p>
+          <p className="text-2xl font-bold text-orange-600">{grandTotal.toFixed(2)} €</p>
         </div>
         <div className="bg-white rounded-xl p-4 shadow-sm">
-          <p className="text-sm text-gray-500">Payés ce mois</p>
-          <p className="text-2xl font-bold text-green-600">
-            {payouts.filter((p) => p.status === 'completed').length}
-          </p>
+          <p className="text-sm text-gray-500">Paiements effectués</p>
+          <p className="text-2xl font-bold text-green-600">{history.length}</p>
+        </div>
+        <div className="bg-white rounded-xl p-4 shadow-sm">
+          <p className="text-sm text-gray-500">Total versé</p>
+          <p className="text-2xl font-bold text-gray-900">{totalPaidThisList.toFixed(2)} €</p>
         </div>
       </div>
 
-      {/* Batch action bar */}
-      {selectedPayouts.length > 0 && (
-        <div className="bg-linear-to-r from-green-500 to-emerald-500 rounded-2xl p-4 text-white flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <CheckCircle className="h-6 w-6" />
-            <div>
-              <p className="font-medium">{selectedPayouts.length} paiement(s) sélectionné(s)</p>
-              <p className="text-sm text-white/80">Montant total: {selectedTotal.toFixed(2)} €</p>
+      {/* Onglets */}
+      <div className="flex gap-2 border-b border-gray-200">
+        <button
+          onClick={() => setTab('pending')}
+          className={`px-4 py-2.5 font-medium text-sm border-b-2 transition-colors ${
+            tab === 'pending'
+              ? 'border-red-500 text-red-600'
+              : 'border-transparent text-gray-500 hover:text-gray-700'
+          }`}
+        >
+          <Clock className="h-4 w-4 inline mr-1.5" />
+          À payer ({pending.length})
+        </button>
+        <button
+          onClick={() => setTab('history')}
+          className={`px-4 py-2.5 font-medium text-sm border-b-2 transition-colors ${
+            tab === 'history'
+              ? 'border-red-500 text-red-600'
+              : 'border-transparent text-gray-500 hover:text-gray-700'
+          }`}
+        >
+          <History className="h-4 w-4 inline mr-1.5" />
+          Historique ({history.length})
+        </button>
+      </div>
+
+      {/* ===== À PAYER ===== */}
+      {tab === 'pending' && (
+        <>
+          <div className="bg-white rounded-2xl p-4 shadow-sm">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
+              <input
+                type="text"
+                placeholder="Rechercher un professeur..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent"
+              />
             </div>
           </div>
-          <div className="flex gap-3">
-            <button
-              onClick={() => setSelectedPayouts([])}
-              className="px-4 py-2 bg-white/20 rounded-xl hover:bg-white/30"
-            >
-              Annuler
-            </button>
-            <button
-              onClick={() => setShowConfirmModal(true)}
-              className="px-4 py-2 bg-white text-green-600 rounded-xl font-medium hover:bg-green-50"
-            >
-              <Send className="h-4 w-4 inline mr-2" />
-              Traiter les paiements
-            </button>
-          </div>
-        </div>
-      )}
 
-      {/* Filters */}
-      <div className="bg-white rounded-2xl p-4 shadow-sm">
-        <div className="flex flex-col md:flex-row gap-4">
-          <div className="flex-1 relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-5 w-5 text-gray-400" />
-            <input
-              type="text"
-              placeholder="Rechercher par professeur ou code coupon..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-10 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-red-500 focus:border-transparent"
-            />
-          </div>
-          <div className="flex gap-2 flex-wrap">
-            {['all', 'pending', 'processing', 'completed', 'failed'].map((status) => (
-              <button
-                key={status}
-                onClick={() => setStatusFilter(status)}
-                className={`px-4 py-2 rounded-xl text-sm font-medium transition-colors ${
-                  statusFilter === status
-                    ? 'bg-linear-to-r from-red-500 to-orange-500 text-white'
-                    : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-                }`}
-              >
-                {status === 'all' ? 'Tous' : statusConfig[status as keyof typeof statusConfig]?.label}
-              </button>
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Payouts table */}
-      <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full">
-            <thead className="bg-gray-50 border-b border-gray-200">
-              <tr>
-                <th className="px-6 py-4 text-left">
-                  <input
-                    type="checkbox"
-                    checked={selectedPayouts.length === payouts.filter((p) => p.status === 'pending').length && selectedPayouts.length > 0}
-                    onChange={handleSelectAll}
-                    className="rounded border-gray-300 text-red-500 focus:ring-red-500"
-                  />
-                </th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase">Professeur</th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase">Montant</th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase">Coupon</th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase">Heures</th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase">Statut</th>
-                <th className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase">Banque</th>
-                <th className="px-6 py-4 text-right text-xs font-semibold text-gray-500 uppercase">Actions</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-gray-200">
-              {filteredPayouts.map((payout) => {
-                const config = statusConfig[payout.status];
-                const StatusIcon = config.icon;
-                const isSelected = selectedPayouts.includes(payout.id);
-                const hasBankInfo = payout.teacher.iban && payout.teacher.bic;
-
+          {filteredPending.length === 0 ? (
+            <div className="bg-white rounded-2xl shadow-sm text-center py-16">
+              <CheckCircle className="h-12 w-12 text-green-300 mx-auto mb-4" />
+              <p className="font-bold text-gray-500">Aucun professeur à payer</p>
+              <p className="text-sm text-gray-400 mt-1">
+                Tous les coupons validés ont été payés.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {filteredPending.map((p) => {
+                const isOpen = expanded === p.teacher.id;
                 return (
-                  <tr key={payout.id} className={`hover:bg-gray-50 ${isSelected ? 'bg-green-50' : ''}`}>
-                    <td className="px-6 py-4">
-                      {payout.status === 'pending' && (
-                        <input
-                          type="checkbox"
-                          checked={isSelected}
-                          onChange={() => handleSelectPayout(payout.id)}
-                          className="rounded border-gray-300 text-green-500 focus:ring-green-500"
-                        />
-                      )}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <div>
-                        <p className="font-medium text-gray-900">{payout.teacher.fullName}</p>
-                        <p className="text-xs text-gray-500">{payout.teacher.email}</p>
-                      </div>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className="text-lg font-bold text-gray-900">{payout.amount.toFixed(2)} €</span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className="font-mono text-sm text-gray-600">{payout.couponCode}</span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className="text-gray-900">{payout.hoursWorked}h</span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium ${config.color}`}>
-                        <StatusIcon className="h-3.5 w-3.5" />
-                        {config.label}
-                      </span>
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap">
-                      {hasBankInfo ? (
-                        <div className="text-sm">
-                          <p className="text-gray-900">{payout.teacher.bankName}</p>
-                          <p className="text-xs text-gray-500 font-mono">
-                            {payout.teacher.iban?.slice(-8)}
-                          </p>
+                  <div key={p.teacher.id} className="bg-white rounded-2xl shadow-sm overflow-hidden">
+                    <div className="flex items-center justify-between p-5">
+                      <div className="flex items-center gap-4 min-w-0">
+                        <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-linear-to-br from-purple-500 to-indigo-500 text-white font-bold">
+                          {initials(p.teacher.fullName)}
                         </div>
-                      ) : (
-                        <span className="text-xs text-red-500 flex items-center gap-1">
-                          <AlertCircle className="h-3 w-3" />
-                          RIB manquant
-                        </span>
-                      )}
-                    </td>
-                    <td className="px-6 py-4 whitespace-nowrap text-right">
-                      <div className="flex items-center justify-end gap-1">
-                        <button
-                          onClick={() => {
-                            setSelectedPayout(payout);
-                            setShowDetailModal(true);
-                          }}
-                          className="p-2 text-gray-400 hover:text-blue-600 hover:bg-blue-50 rounded-lg"
-                          title="Voir détails"
-                        >
-                          <Eye className="h-4 w-4" />
-                        </button>
-                        {payout.status === 'pending' && hasBankInfo && (
-                          <button
-                            onClick={() => handleProcessSingle(payout)}
-                            className="p-2 text-gray-400 hover:text-green-600 hover:bg-green-50 rounded-lg"
-                            title="Traiter"
-                          >
-                            <Send className="h-4 w-4" />
-                          </button>
-                        )}
+                        <div className="min-w-0">
+                          <p className="font-bold text-gray-900 truncate">{p.teacher.fullName}</p>
+                          <div className="flex items-center gap-2 text-xs text-gray-500">
+                            <span>
+                              {p.couponsCount} coupon{p.couponsCount > 1 ? 's' : ''}
+                            </span>
+                            {p.teacher.hasBankInfo ? (
+                              <span className="flex items-center gap-1 text-gray-500">
+                                · {p.teacher.bankName ?? 'RIB OK'}
+                              </span>
+                            ) : (
+                              <span className="flex items-center gap-1 text-red-500 font-bold">
+                                <AlertCircle className="h-3 w-3" />
+                                RIB manquant
+                              </span>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                    </td>
-                  </tr>
+
+                      <div className="flex items-center gap-4 shrink-0">
+                        <p className="text-2xl font-black text-emerald-600">
+                          {p.totalAmount.toFixed(2)} €
+                        </p>
+                        <button
+                          onClick={() =>
+                            setExpanded(isOpen ? null : p.teacher.id)
+                          }
+                          className="p-2 text-gray-400 hover:bg-gray-50 rounded-lg"
+                          title="Détail des coupons"
+                        >
+                          {isOpen ? (
+                            <ChevronDown className="h-5 w-5" />
+                          ) : (
+                            <ChevronRight className="h-5 w-5" />
+                          )}
+                        </button>
+                        <button
+                          onClick={() => setConfirmTeacher(p)}
+                          className="inline-flex items-center gap-2 px-4 py-2.5 bg-linear-to-r from-green-500 to-emerald-500 text-white rounded-xl font-medium shadow-lg shadow-green-500/30 hover:shadow-xl transition-all"
+                        >
+                          <Send className="h-4 w-4" />
+                          Payer
+                        </button>
+                      </div>
+                    </div>
+
+                    {/* Détail des coupons */}
+                    {isOpen && (
+                      <div className="border-t border-gray-100 divide-y divide-gray-50 bg-gray-50/50">
+                        {p.coupons.map((c) => (
+                          <div
+                            key={c.id}
+                            className="flex items-center justify-between px-5 py-2.5 text-sm"
+                          >
+                            <div className="flex items-center gap-3 min-w-0">
+                              <span className="font-mono font-bold text-gray-700">{c.code}</span>
+                              <span className="text-gray-500 truncate">
+                                {c.student ?? '—'}
+                                {c.subject ? ` · ${c.subject}` : ''}
+                              </span>
+                            </div>
+                            <div className="flex items-center gap-4 shrink-0">
+                              {c.usedAt && <span className="text-xs text-gray-400">{c.usedAt}</span>}
+                              <span className="font-bold text-gray-900">{c.price.toFixed(2)} €</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
-
-        {filteredPayouts.length === 0 && (
-          <div className="text-center py-12">
-            <Banknote className="h-12 w-12 text-gray-300 mx-auto mb-4" />
-            <p className="text-gray-500">Aucun paiement trouvé</p>
-          </div>
-        )}
-      </div>
-
-      {/* Detail Modal */}
-      {showDetailModal && selectedPayout && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-lg mx-4">
-            <div className="p-6 border-b border-gray-100">
-              <h2 className="text-xl font-bold text-gray-900">Détails du paiement</h2>
             </div>
-            <div className="p-6 space-y-4">
-              <div className="flex items-center gap-4 p-4 bg-gray-50 rounded-xl">
-                <div className="flex h-12 w-12 items-center justify-center rounded-full bg-linear-to-br from-purple-500 to-indigo-500 text-white font-medium">
-                  {selectedPayout.teacher.fullName.split(' ').map(n => n[0]).join('')}
-                </div>
-                <div>
-                  <p className="font-medium text-gray-900">{selectedPayout.teacher.fullName}</p>
-                  <p className="text-sm text-gray-500">{selectedPayout.teacher.email}</p>
-                </div>
-              </div>
+          )}
+        </>
+      )}
 
-              <div className="grid grid-cols-2 gap-4">
-                <div className="bg-green-50 rounded-xl p-4">
-                  <p className="text-sm text-green-600">Montant</p>
-                  <p className="text-2xl font-bold text-green-700">{selectedPayout.amount.toFixed(2)} €</p>
-                </div>
-                <div className="bg-gray-50 rounded-xl p-4">
-                  <p className="text-sm text-gray-500">Heures travaillées</p>
-                  <p className="text-2xl font-bold text-gray-900">{selectedPayout.hoursWorked}h</p>
-                </div>
-              </div>
-
-              <div className="space-y-3">
-                <div className="flex justify-between py-2 border-b border-gray-100">
-                  <span className="text-gray-500">Coupon</span>
-                  <span className="font-mono font-medium">{selectedPayout.couponCode}</span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-gray-100">
-                  <span className="text-gray-500">Date du cours</span>
-                  <span className="font-medium">{selectedPayout.lessonDate}</span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-gray-100">
-                  <span className="text-gray-500">Statut</span>
-                  <span className={`px-3 py-1 rounded-full text-xs font-medium ${statusConfig[selectedPayout.status].color}`}>
-                    {statusConfig[selectedPayout.status].label}
-                  </span>
-                </div>
-                {selectedPayout.paidAt && (
-                  <div className="flex justify-between py-2 border-b border-gray-100">
-                    <span className="text-gray-500">Payé le</span>
-                    <span className="font-medium text-green-600">{selectedPayout.paidAt}</span>
-                  </div>
-                )}
-              </div>
-
-              {selectedPayout.teacher.iban && (
-                <div className="bg-blue-50 rounded-xl p-4">
-                  <p className="text-sm font-medium text-blue-800 mb-2">Coordonnées bancaires</p>
-                  <div className="space-y-1 text-sm">
-                    <p><span className="text-blue-600">Banque:</span> {selectedPayout.teacher.bankName}</p>
-                    <p><span className="text-blue-600">IBAN:</span> <span className="font-mono">{selectedPayout.teacher.iban}</span></p>
-                    <p><span className="text-blue-600">BIC:</span> <span className="font-mono">{selectedPayout.teacher.bic}</span></p>
-                  </div>
-                </div>
-              )}
+      {/* ===== HISTORIQUE ===== */}
+      {tab === 'history' && (
+        <div className="bg-white rounded-2xl shadow-sm overflow-hidden">
+          {history.length === 0 ? (
+            <div className="text-center py-16">
+              <History className="h-12 w-12 text-gray-300 mx-auto mb-4" />
+              <p className="font-bold text-gray-500">Aucun paiement effectué</p>
             </div>
-            <div className="p-6 border-t border-gray-100 flex gap-3">
-              <button
-                onClick={() => setShowDetailModal(false)}
-                className="flex-1 px-4 py-2 border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-50"
-              >
-                Fermer
-              </button>
-              {selectedPayout.status === 'pending' && selectedPayout.teacher.iban && (
-                <button
-                  onClick={() => {
-                    setShowDetailModal(false);
-                    handleProcessSingle(selectedPayout);
-                  }}
-                  className="flex-1 px-4 py-2 bg-linear-to-r from-green-500 to-emerald-500 text-white rounded-xl"
-                >
-                  Traiter le paiement
-                </button>
-              )}
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full">
+                <thead className="bg-gray-50 border-b border-gray-200">
+                  <tr>
+                    <th className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase">Référence</th>
+                    <th className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase">Professeur</th>
+                    <th className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase">Période</th>
+                    <th className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase">Coupons</th>
+                    <th className="px-6 py-4 text-right text-xs font-semibold text-gray-500 uppercase">Montant</th>
+                    <th className="px-6 py-4 text-left text-xs font-semibold text-gray-500 uppercase">Payé le</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-gray-200">
+                  {history.map((h) => (
+                    <tr key={h.id} className="hover:bg-gray-50">
+                      <td className="px-6 py-4 font-mono text-sm text-gray-600">{h.reference}</td>
+                      <td className="px-6 py-4">
+                        <p className="font-medium text-gray-900">{h.teacher?.fullName ?? '—'}</p>
+                        <p className="text-xs text-gray-500">{h.teacher?.email}</p>
+                      </td>
+                      <td className="px-6 py-4 text-gray-700">{h.period}</td>
+                      <td className="px-6 py-4 text-gray-700">{h.lessonCount}</td>
+                      <td className="px-6 py-4 text-right font-bold text-emerald-600">
+                        {h.amount.toFixed(2)} €
+                      </td>
+                      <td className="px-6 py-4 text-gray-700">{h.paidAt ?? '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-          </div>
+          )}
         </div>
       )}
 
-      {/* Confirm Batch Modal */}
-      {showConfirmModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md mx-4 p-6">
-            <div className="text-center">
+      {/* ===== MODALE CONFIRMATION ===== */}
+      {confirmTeacher && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div className="bg-white rounded-2xl shadow-xl w-full max-w-md">
+            <div className="flex items-center justify-between p-6 border-b border-gray-100">
+              <h2 className="text-lg font-bold text-gray-900">Confirmer le paiement</h2>
+              <button
+                onClick={() => setConfirmTeacher(null)}
+                className="p-1 text-gray-400 hover:text-gray-600 rounded-lg"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="p-6 text-center">
               <div className="mx-auto w-12 h-12 bg-green-100 rounded-full flex items-center justify-center mb-4">
                 <Send className="h-6 w-6 text-green-600" />
               </div>
-              <h3 className="text-lg font-bold text-gray-900 mb-2">
-                Confirmer les paiements ?
-              </h3>
-              <p className="text-gray-500 mb-2">
-                Vous êtes sur le point de traiter <strong>{selectedPayouts.length}</strong> paiement(s)
+              <p className="text-gray-600 mb-1">
+                Payer <strong>{confirmTeacher.teacher.fullName}</strong>
               </p>
-              <p className="text-2xl font-bold text-green-600 mb-6">
-                {selectedTotal.toFixed(2)} €
+              <p className="text-sm text-gray-500 mb-3">
+                {confirmTeacher.couponsCount} coupon{confirmTeacher.couponsCount > 1 ? 's' : ''} validé
+                {confirmTeacher.couponsCount > 1 ? 's' : ''}
               </p>
-              <div className="flex gap-3">
-                <button
-                  onClick={() => setShowConfirmModal(false)}
-                  disabled={processingBatch}
-                  className="flex-1 px-4 py-2 border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-50 disabled:opacity-50"
-                >
-                  Annuler
-                </button>
-                <button
-                  onClick={handleProcessBatch}
-                  disabled={processingBatch}
-                  className="flex-1 px-4 py-2 bg-linear-to-r from-green-500 to-emerald-500 text-white rounded-xl disabled:opacity-50"
-                >
-                  {processingBatch ? 'Traitement...' : 'Confirmer'}
-                </button>
-              </div>
+              <p className="text-3xl font-black text-green-600 mb-2">
+                {confirmTeacher.totalAmount.toFixed(2)} €
+              </p>
+              {!confirmTeacher.teacher.hasBankInfo && (
+                <p className="flex items-center justify-center gap-1 text-sm text-orange-600 font-bold mb-2">
+                  <AlertCircle className="h-4 w-4" />
+                  Ce professeur n'a pas de RIB enregistré
+                </p>
+              )}
+            </div>
+            <div className="flex gap-3 p-6 border-t border-gray-100">
+              <button
+                onClick={() => setConfirmTeacher(null)}
+                disabled={paying}
+                className="flex-1 px-4 py-2.5 border border-gray-200 text-gray-700 rounded-xl hover:bg-gray-50 disabled:opacity-50"
+              >
+                Annuler
+              </button>
+              <button
+                onClick={handlePay}
+                disabled={paying}
+                className="flex-1 px-4 py-2.5 bg-linear-to-r from-green-500 to-emerald-500 text-white rounded-xl font-medium disabled:opacity-50"
+              >
+                {paying ? 'Paiement...' : 'Confirmer le paiement'}
+              </button>
             </div>
           </div>
         </div>
