@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import axios from 'axios';
 import Navbar from '../../components/layout/Navbar';
 import Sidebar from '../../components/layout/Sidebar';
@@ -13,6 +13,7 @@ import {
   XMarkIcon,
   KeyIcon,
   CheckCircleIcon,
+  BanknotesIcon,
 } from '@heroicons/react/24/solid';
 import { useAuthStore } from '../../store/authStore';
 import api from '../../services/api';
@@ -36,6 +37,57 @@ const TeacherSettings: React.FC = () => {
   const [pwdSaving, setPwdSaving] = useState(false);
   const [pwdError, setPwdError] = useState<string | null>(null);
   const [pwdSuccess, setPwdSuccess] = useState<string | null>(null);
+
+  // ---- Coordonnées bancaires (branché sur l'API) ----
+  const [bank, setBank] = useState({ iban: '', bic: '', bankName: '' });
+  const [hasBankInfo, setHasBankInfo] = useState(false);
+  const [bankSaving, setBankSaving] = useState(false);
+  const [bankError, setBankError] = useState<string | null>(null);
+  const [bankSuccess, setBankSuccess] = useState<string | null>(null);
+
+  // Charge le RIB existant au montage de la page
+  useEffect(() => {
+    api
+      .get('/api/teachers/me/bank-info')
+      .then((res) => {
+        setBank({
+          iban: res.data?.iban ?? '',
+          bic: res.data?.bic ?? '',
+          bankName: res.data?.bankName ?? '',
+        });
+        setHasBankInfo(Boolean(res.data?.hasBankInfo));
+      })
+      .catch((err) => console.error('Erreur chargement RIB:', err));
+  }, []);
+
+  const handleSaveBank = async () => {
+    setBankError(null);
+    setBankSuccess(null);
+    setBankSaving(true);
+    try {
+      const res = await api.put('/api/teachers/me/bank-info', {
+        iban: bank.iban,
+        bic: bank.bic,
+        bankName: bank.bankName,
+      });
+      setHasBankInfo(Boolean(res.data?.hasBankInfo));
+      // On réaffiche les valeurs nettoyées par le serveur (espaces retirés, majuscules)
+      setBank({
+        iban: res.data?.iban ?? '',
+        bic: res.data?.bic ?? '',
+        bankName: res.data?.bankName ?? '',
+      });
+      setBankSuccess('Coordonnées bancaires enregistrées.');
+      setTimeout(() => setBankSuccess(null), 2500);
+    } catch (err: unknown) {
+      const msg = axios.isAxiosError(err)
+        ? err.response?.data?.error ?? 'Erreur lors de l\'enregistrement'
+        : 'Erreur lors de l\'enregistrement';
+      setBankError(msg);
+    } finally {
+      setBankSaving(false);
+    }
+  };
 
   const handleChangePassword = async () => {
     setPwdError(null);
@@ -138,6 +190,86 @@ const TeacherSettings: React.FC = () => {
                   >
                     Changer
                   </Button>
+                </div>
+              </div>
+            </Card>
+
+            {/* Coordonnées bancaires (branché sur l'API) */}
+            <Card>
+              <div className="flex items-center justify-between mb-6">
+                <div className="flex items-center gap-4">
+                  <BanknotesIcon className="h-7 w-7 text-purple-600" />
+                  <h2 className="text-2xl font-black text-gray-900">Coordonnées bancaires</h2>
+                </div>
+                {hasBankInfo ? (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-green-100 px-3 py-1 text-xs font-bold text-green-700">
+                    <CheckCircleIcon className="h-4 w-4" />
+                    RIB enregistré
+                  </span>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-orange-100 px-3 py-1 text-xs font-bold text-orange-700">
+                    RIB manquant
+                  </span>
+                )}
+              </div>
+
+              <p className="text-sm text-gray-600 mb-4">
+                Ces informations sont nécessaires pour recevoir le paiement de vos cours validés.
+              </p>
+
+              {bankError && (
+                <div className="mb-4 rounded-xl border-2 border-red-200 bg-red-50 p-3 text-sm font-bold text-red-700">
+                  {bankError}
+                </div>
+              )}
+              {bankSuccess && (
+                <div className="mb-4 flex items-center gap-2 rounded-xl border-2 border-green-200 bg-green-50 p-3 text-sm font-bold text-green-700">
+                  <CheckCircleIcon className="h-5 w-5" />
+                  {bankSuccess}
+                </div>
+              )}
+
+              <div className="space-y-4">
+                <div>
+                  <label className="mb-2 block text-sm font-bold text-gray-700">IBAN</label>
+                  <input
+                    type="text"
+                    value={bank.iban}
+                    onChange={(e) => setBank({ ...bank, iban: e.target.value })}
+                    placeholder="FR76 1234 5678 9012 3456 7890 123"
+                    className="w-full rounded-2xl border-2 border-gray-200 px-4 py-3 font-mono font-medium focus:border-purple-500 focus:outline-none"
+                  />
+                </div>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div>
+                    <label className="mb-2 block text-sm font-bold text-gray-700">BIC (optionnel)</label>
+                    <input
+                      type="text"
+                      value={bank.bic}
+                      onChange={(e) => setBank({ ...bank, bic: e.target.value })}
+                      placeholder="BNPAFRPPXXX"
+                      className="w-full rounded-2xl border-2 border-gray-200 px-4 py-3 font-mono font-medium focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="mb-2 block text-sm font-bold text-gray-700">Nom de la banque</label>
+                    <input
+                      type="text"
+                      value={bank.bankName}
+                      onChange={(e) => setBank({ ...bank, bankName: e.target.value })}
+                      placeholder="BNP Paribas"
+                      className="w-full rounded-2xl border-2 border-gray-200 px-4 py-3 font-medium focus:border-purple-500 focus:outline-none"
+                    />
+                  </div>
+                </div>
+                <div className="flex justify-end">
+                  <button
+                    onClick={handleSaveBank}
+                    disabled={bankSaving}
+                    className="rounded-2xl bg-linear-to-r from-purple-500 to-indigo-500 px-6 py-3 font-bold text-white shadow-lg shadow-purple-500/30 hover:shadow-xl transition-all disabled:opacity-50"
+                  >
+                    {bankSaving ? 'Enregistrement...' : 'Enregistrer le RIB'}
+                  </button>
                 </div>
               </div>
             </Card>
